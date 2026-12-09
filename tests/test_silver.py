@@ -1,8 +1,9 @@
 import json
+import tempfile
 import unittest
 from pathlib import Path
 
-from silver.lang import SilverError, parse, render
+from silver.lang import SilverError, check_json, parse, render
 
 ASSETS = Path(__file__).parent.parent / "assets"
 
@@ -35,6 +36,34 @@ class Exports(unittest.TestCase):
         self.assertEqual(dates, ["11.7.2004", ["Silver", [17, False], True, 12.2], 2021])
 
 
+class Types(unittest.TestCase):
+    def test_typescript_interface(self):
+        self.assertIn('export interface Person {\n  "first name": string;\n  "last name": unknown;\n  age: number;\n',
+                      render(program("person.si"), "ts"))
+        self.assertIn("  Data: (boolean | string | Person | number)[];", render(program("data_arrays.si"), "ts"))
+
+    def test_schema_and_pydantic_name_every_field(self):
+        schema = json.loads(render(program("person.si"), "schema"))
+        self.assertEqual(schema["$defs"]["Person"]["properties"]["age"], {"type": "number"})
+        self.assertEqual(schema["properties"]["Data"]["items"]["anyOf"][1], {"$ref": "#/$defs/Person"})
+        models = render(program("person.si"), "pydantic")
+        self.assertIn('    first_name: str = Field(alias="first name")\n', models)
+
+    def test_check_json_against_a_struct_and_the_data(self):
+        p = program("data_arrays.si")
+        exported = json.loads(render(p, "json"))
+        self.assertEqual(check_json(exported, p), [])
+        person = exported["Data"][2]
+        self.assertEqual(check_json([person], p, "Person"), [])
+        del person["age"]
+        person["year of birth"] = "1998"
+        self.assertEqual(check_json(person, p, "Person"), ["Person: missing `age`"])
+        exported["Data"].append(None)
+        self.assertEqual(check_json(exported, p),
+                         ["Data.Data[2]: missing `age`",
+                          "Data.Data[4]: expected Bool or Text or Person or Number, got null"])
+
+
 class Language(unittest.TestCase):
     def test_reference_to_an_earlier_key(self):
         p = parse('{ "Year": 2022, "Copy": [Year, 1] }')
@@ -55,6 +84,20 @@ class Language(unittest.TestCase):
     def test_bad_default_fails_where_it_is_written(self):
         with self.assertRaisesRegex(SilverError, "line 3: `year born` is not a field of `P`"):
             parse("struct P {\n  age,\n  next = year born + 1,\n}")
+
+    def test_typed_field_must_be_given(self):
+        with self.assertRaisesRegex(SilverError, "`P.age` is Number but has no value"):
+            parse('struct P { age: Number }\n{ "x": P { } }')
+
+    def test_import_takes_structs_and_stops_cycles(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "shapes.si").write_text("struct P { a: Number }", encoding="utf-8")
+            main = Path(d, "main.si")
+            main.write_text('import "shapes.si"\n{ "x": P { a: 1 } }', encoding="utf-8")
+            self.assertEqual(parse(main.read_text(), main).data["x"].values, {"a": 1})
+            Path(d, "loop.si").write_text('import "loop.si"', encoding="utf-8")
+            with self.assertRaisesRegex(SilverError, "line 1: `loop.si` imports itself"):
+                parse('import "loop.si"', Path(d, "loop.si"))
 
     def test_array_values_need_commas(self):
         with self.assertRaisesRegex(SilverError, r"line 1: expected `\]`, found `2`"):

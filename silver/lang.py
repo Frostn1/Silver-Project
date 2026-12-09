@@ -1,12 +1,14 @@
 """Silver: lex and parse a .si file, run its deltas and write the exports it asks for."""
 import json
+import keyword
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 VERSION = "3.0.0"
 TYPES = ("Text", "Number", "Bool", "List")
-EXTENSIONS = {"json": ".json", "yaml": ".yaml", "raw": ".txt", "base": ".base"}
+EXTENSIONS = {"json": ".json", "yaml": ".yaml", "raw": ".txt", "base": ".base",
+              "ts": ".ts", "schema": ".schema.json", "pydantic": ".py"}
 
 
 class SilverError(Exception):
@@ -80,8 +82,9 @@ def lex(text):
 
 
 class Parser:
-    def __init__(self, text):
+    def __init__(self, text, base, chain=()):
         self.tokens, self.i = lex(text), 0
+        self.base, self.chain, self.imported = Path(base), chain, set()
         self.structs, self.data, self.exports, self.anonymous = {}, {}, [], []
 
     def peek(self):
@@ -138,6 +141,8 @@ class Parser:
             word = self.peek().text
             if word == "struct":
                 self.struct()
+            elif word == "import":
+                self.import_()
             elif self.accept("{"):
                 self.listed("}", self.entry)
             elif word == "export":
@@ -146,9 +151,34 @@ class Parser:
                 while self.accept(","):
                     self.export()
             else:
-                self.fail(f"unexpected `{word}`; expected `struct`, `{{` or `export`")
+                self.fail(f"unexpected `{word}`; expected `struct`, `import`, `{{` or `export`")
         data = {"ano": self.anonymous, **self.data} if self.anonymous else self.data
         return Program(self.structs, data, self.exports)
+
+    def import_(self):
+        """Takes the structs of another .si file, by a path relative to this one."""
+        self.next()
+        tok = self.next()
+        if tok.kind != "str":
+            self.fail(f"expected a file name in quotes after `import`, found `{tok.text}`", tok)
+        path = (self.base / tok.text[1:-1]).resolve()
+        if path in self.chain:
+            self.fail(f"`{tok.text[1:-1]}` imports itself through {' -> '.join(p.name for p in self.chain)}", tok)
+        if path in self.imported:
+            return
+        self.imported.add(path)
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            self.fail(f"cannot read `{tok.text[1:-1]}`", tok)
+        try:
+            other = Parser(text, path.parent, self.chain + (path,)).program()
+        except SilverError as e:
+            self.fail(f"in `{tok.text[1:-1]}`: {e}", tok)
+        for name, struct in other.structs.items():
+            if name in self.structs:
+                self.fail(f"struct `{name}` from `{tok.text[1:-1]}` is already declared", tok)
+            self.structs[name] = struct
 
     def export(self):
         tok = self.peek()
@@ -283,8 +313,13 @@ def check_fields(node, struct):
             check_fields(child, struct)
 
 
-def parse(text):
-    program = Parser(text).program()
+def parse(text, path=None):
+    """Parses Silver source; `import` paths are relative to the file at `path`, or to the working directory."""
+    if path is None:
+        program = Parser(text, ".").program()
+    else:
+        path = Path(path).resolve()
+        program = Parser(text, path.parent, (path,)).program()
     resolve(program)
     return program
 
@@ -322,6 +357,8 @@ def resolve(program):
         while pending:
             progress = False
             for f in list(pending):
+                if f.delta is None and f.type:
+                    raise SilverError(f"`{inst.struct.name}.{f.name}` is {f.type} but has no value")
                 if f.delta is None:
                     inst.values[f.name] = ""
                 else:
@@ -336,7 +373,7 @@ def resolve(program):
                 raise SilverError(f"deltas in `{inst.struct.name}` depend on each other: {names}")
         for f in inst.struct.fields:
             value = inst.values[f.name]
-            if f.type and value != "" and type_name(value) != f.type:
+            if f.type and type_name(value) != f.type:
                 raise SilverError(
                     f"`{inst.struct.name}.{f.name}` must be {f.type}, got {type_name(value)} {show(value)}")
 
@@ -452,8 +489,172 @@ def base_type(v):
     return type_name(v)
 
 
+# Shapes: what each struct, and the whole data chunk, looks like once exported.
+# A shape is a type name (Text, Number, Bool, List, Any or a struct) or ("array", [shapes]).
+
+
+def value_shape(v):
+    if isinstance(v, list):
+        items = []
+        for x in v:
+            s = value_shape(x)
+            if s not in items:
+                items.append(s)
+        return ("array", items)
+    return type_name(v)
+
+
+def shapes(program):
+    """Returns {name: {field: shape}} for each struct, then for the data chunk as `Data`."""
+    out = {s.name: {f.name: f.type or "Any" for f in s.fields} for s in program.structs.values()}
+    if program.data:
+        if "Data" in out:
+            raise SilverError("a struct named `Data` clashes with the type exported for the data chunk")
+        out["Data"] = {k: value_shape(v) for k, v in program.data.items()}
+    return out
+
+
+TS = {"Text": "string", "Number": "number", "Bool": "boolean", "List": "unknown[]", "Any": "unknown"}
+PY = {"Text": "str", "Number": "int | float", "Bool": "bool", "List": "list", "Any": "Any"}
+SCHEMA = {"Text": {"type": "string"}, "Number": {"type": "number"}, "Bool": {"type": "boolean"},
+          "List": {"type": "array"}, "Any": {}}
+IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def ts_type(shape):
+    if isinstance(shape, tuple):
+        items = [ts_type(s) for s in shape[1]]
+        if not items:
+            return "unknown[]"
+        return (items[0] if len(items) == 1 else "(" + " | ".join(items) + ")") + "[]"
+    return TS.get(shape, shape)
+
+
+def py_type(shape):
+    if isinstance(shape, tuple):
+        return "list[" + " | ".join(py_type(s) for s in shape[1]) + "]" if shape[1] else "list"
+    return PY.get(shape, shape)
+
+
+def schema_of(shape):
+    if isinstance(shape, tuple):
+        items = [schema_of(s) for s in shape[1]]
+        if not items:
+            return {"type": "array"}
+        return {"type": "array", "items": items[0] if len(items) == 1 else {"anyOf": items}}
+    return SCHEMA[shape] if shape in SCHEMA else {"$ref": f"#/$defs/{shape}"}
+
+
+def object_schema(fields):
+    return {"type": "object", "properties": {k: schema_of(s) for k, s in fields.items()},
+            "required": list(fields), "additionalProperties": False}
+
+
+def render_ts(program):
+    blocks = []
+    for name, fields in shapes(program).items():
+        lines = [f"  {k if IDENT.fullmatch(k) else json.dumps(k)}: {ts_type(s)};" for k, s in fields.items()]
+        blocks.append(f"export interface {name} {{\n" + "\n".join(lines) + "\n}\n")
+    return "\n".join(blocks)
+
+
+def render_schema(program):
+    all_shapes = shapes(program)
+    root = all_shapes.pop("Data", {})
+    schema = {"$schema": "https://json-schema.org/draft/2020-12/schema", **object_schema(root)}
+    if all_shapes:
+        schema["$defs"] = {name: object_schema(fields) for name, fields in all_shapes.items()}
+    return json.dumps(schema, indent=4) + "\n"
+
+
+def py_name(k):
+    name = re.sub(r"\W+", "_", k).strip("_") or "field"
+    if name[0].isdigit() or keyword.iskeyword(name):
+        name = "f_" + name
+    return name
+
+
+def render_pydantic(program):
+    all_shapes, blocks = shapes(program), []
+    for name, fields in all_shapes.items():
+        lines = [f"class {name}(BaseModel):", '    model_config = ConfigDict(extra="forbid")', ""]
+        for k, s in fields.items():
+            attr = py_name(k)
+            alias = f" = Field(alias={json.dumps(k)})" if attr != k else ""
+            lines.append(f"    {attr}: {py_type(s)}{alias}")
+        blocks.append("\n".join(lines) + "\n")
+    body = "\n\n".join(blocks)
+    head = "from __future__ import annotations\n\n"
+    if re.search(r"\bAny\b", body):
+        head += "from typing import Any\n\n"
+    names = "BaseModel, ConfigDict, Field" if "= Field(" in body else "BaseModel, ConfigDict"
+    # Structs can name each other in any order, so annotations resolve once every class exists.
+    rebuild = "".join(f"{name}.model_rebuild()\n" for name in all_shapes)
+    return head + f"from pydantic import {names}\n\n\n" + body + "\n\n" + rebuild
+
+
+def json_type(v):
+    if isinstance(v, dict):
+        return "Object"
+    if v is None:
+        return "null"
+    return type_name(v)
+
+
+def mismatches(v, shape, structs, where):
+    """Lists how a JSON value differs from a shape; empty when it fits."""
+    if isinstance(shape, tuple):
+        if not isinstance(v, list):
+            return [f"{where}: expected List, got {json_type(v)}"]
+        out = []
+        for i, x in enumerate(v):
+            tries = [mismatches(x, s, structs, f"{where}[{i}]") for s in shape[1]]
+            if tries and all(tries):
+                # An object that can only be one struct gets that struct's own complaints.
+                objects = [t for s, t in zip(shape[1], tries) if s in structs]
+                if isinstance(x, dict) and len(objects) == 1:
+                    out += objects[0]
+                else:
+                    kinds = " or ".join(s if isinstance(s, str) else "List" for s in shape[1])
+                    out.append(f"{where}[{i}]: expected {kinds}, got {json_type(x)}")
+        return out
+    if shape == "Any":
+        return []
+    if shape in structs:
+        if not isinstance(v, dict):
+            return [f"{where}: expected {shape}, got {json_type(v)}"]
+        fields = structs[shape]
+        out = [f"{where}: missing `{k}`" for k in fields if k not in v]
+        out += [f"{where}: `{k}` is not a field of {shape}" for k in v if k not in fields]
+        for k, s in fields.items():
+            if k in v:
+                out += mismatches(v[k], s, structs, f"{where}.{k}")
+        return out
+    if json_type(v) != shape:
+        return [f"{where}: expected {shape}, got {json_type(v)}"]
+    return []
+
+
+def check_json(value, program, struct=None):
+    """Checks parsed JSON against a struct (an object or a list of them) or, without one, the data chunk."""
+    structs = shapes(program)
+    if struct is None:
+        return mismatches(value, "Data", structs, "Data")
+    if struct not in program.structs:
+        raise SilverError(f"no struct `{struct}`; structs are {', '.join(program.structs)}")
+    if isinstance(value, list):
+        return [m for i, x in enumerate(value) for m in mismatches(x, struct, structs, f"[{i}]")]
+    return mismatches(value, struct, structs, struct)
+
+
 def render(program, kind):
     data = program.data
+    if kind == "ts":
+        return render_ts(program)
+    if kind == "schema":
+        return render_schema(program)
+    if kind == "pydantic":
+        return render_pydantic(program)
     if kind == "json":
         return json.dumps(plain(data), indent=4) + "\n"
     if kind == "yaml":
@@ -471,10 +672,10 @@ def render(program, kind):
 def run(path):
     """Parses the file and writes each export next to it. Returns the written paths."""
     path = Path(path)
-    program = parse(path.read_text(encoding="utf-8"))
+    program = parse(path.read_text(encoding="utf-8"), path)
     written = []
     for kind in program.exports:
-        out = path.with_suffix(EXTENSIONS[kind])
+        out = path.with_name(path.stem + EXTENSIONS[kind])
         out.write_text(render(program, kind), encoding="utf-8")
         written.append(out)
     return written

@@ -16,6 +16,9 @@
     * [Data Arrays](#data-arrays)
     * [Exports](#exports)
     * [Data Types](#data-types)
+    * [Imports](#imports)
+    * [Types For Your Code](#types-for-your-code)
+    * [Checking JSON](#checking-json)
 * [MileStones](#milestones)
 
 ---
@@ -34,7 +37,8 @@ Needs Python 3.8 or newer, nothing else.
 pip install git+https://github.com/Frostn1/Silver-Project
 silver Person.si
 ```
-Each `export` line in the file writes a file next to it: `.json`, `.yaml`, `.txt` (raw) or `.base`.
+Each format after `export` writes a file next to it: `.json`, `.yaml`, `.txt` (raw), `.base`, `.ts`, `.schema.json` or `.py` (pydantic).
+`silver check Person.si` reports errors without writing anything.
 Errors give the line, for example: `line 7: unknown struct Dog`.
 
 ## <b>Testing</b>
@@ -283,7 +287,7 @@ Primitive data types may include:
 
 ### <b>Typed Fields</b>
 A field can name its type after a `:`: `Text`, `Number`, `Bool`, `List` or a struct name.
-Silver stops with an error when a value doesn't match.
+Silver stops with an error when a value doesn't match, and a typed field must be given unless it has a formula.
 ```js
 struct Person {
     first name: Text,
@@ -301,11 +305,43 @@ A bare name in a value refers to another key in the file:
 }
 ```
 
+### <b>Imports</b>
+`import` takes the structs of another file, by a path relative to the importing file.
+Its data and exports are left out, so a file of shared structs can be imported anywhere.
+A file that imports itself, directly or through others, is an error.
+```js
+import "shapes.si"
+
+{
+    "John": Person { first name: "John", year of birth: 1998 },
+}
+```
+
+### <b>Types For Your Code</b>
+The same file can write the types that describe its data, so code that reads the export knows its shape:
+```js
+export json, ts, schema, pydantic
+```
+- _ts_ writes `Person.ts` with a TypeScript `interface` per struct, plus `Data` for the whole file.
+- _schema_ writes `Person.schema.json`, a JSON Schema (2020-12) for the JSON export, with a `$defs` entry per struct.
+- _pydantic_ writes `Person.py`, a Pydantic v2 model per struct. Field names with spaces become `first_name` with `alias="first name"`.
+
+`Text`, `Number`, `Bool` and `List` map to each language's type; a field with no type is `unknown` / `{}` / `Any`.
+Extra keys are not allowed, and every field is required, since Silver always writes every field.
+
+### <b>Checking JSON</b>
+`silver check` tests files without writing anything:
+```
+silver check Person.si                                   # the .si file itself
+silver check people.json --against Person.si --struct Person   # an object, or a list of them
+silver check data.json --against Person.si               # the whole data chunk
+```
+Problems are listed with where they are, for example `people.json: [1].age: expected Number, got Text`, and the exit code is 1.
+
 <hr/>
 
 ## <b>Milestones</b>
 ### Current
-- [ ] Links to other .si files
 - [ ] Chunks As Data Types
 - [ ] Global Constants
 
@@ -327,6 +363,9 @@ A bare name in a value refers to another key in the file:
 - [x] Errors with line numbers<br>
 - [x] pip install and a `silver` command<br>
 - [x] Real lexer and parser; deltas run as expression trees<br>
+- [x] Imports of other .si files<br>
+- [x] TypeScript, JSON Schema and Pydantic exports<br>
+- [x] `silver check` for .si and JSON files<br>
 - [x] Normal syntax: `struct Name { }`, `Name { field: value }`, commas in arrays<br>
 
 
