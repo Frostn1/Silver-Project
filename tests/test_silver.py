@@ -1,8 +1,11 @@
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 
+from silver.__main__ import check
 from silver.lang import SilverError, check_json, parse, render
 
 ASSETS = Path(__file__).parent.parent / "assets"
@@ -48,6 +51,15 @@ class Types(unittest.TestCase):
         self.assertEqual(schema["properties"]["Data"]["items"]["anyOf"][1], {"$ref": "#/$defs/Person"})
         models = render(program("person.si"), "pydantic")
         self.assertIn('    first_name: str = Field(alias="first name")\n', models)
+
+    def test_check_reports_export_errors_on_their_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "clash.si")
+            path.write_text('\nstruct Data { a }\n{ "x": Data { a: 1 } }\nexport json, ts', encoding="utf-8")
+            err = io.StringIO()
+            with redirect_stderr(err):
+                self.assertEqual(check([str(path)]), 1)
+            self.assertIn("line 2: a struct named `Data` clashes", err.getvalue())
 
     def test_check_json_against_a_struct_and_the_data(self):
         p = program("data_arrays.si")

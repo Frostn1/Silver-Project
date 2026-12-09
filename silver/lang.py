@@ -26,6 +26,7 @@ class Field:
 class Struct:
     name: str
     fields: list
+    line: int
 
 
 @dataclass
@@ -193,7 +194,7 @@ class Parser:
     def struct(self):
         self.next()
         tok = self.peek()
-        struct = Struct(self.name(), [])
+        struct = Struct(self.name(), [], tok.line)
         if struct.name in self.structs:
             self.fail(f"struct `{struct.name}` is declared twice", tok)
 
@@ -383,7 +384,7 @@ def resolve(program):
     for s in program.structs.values():
         for f in s.fields:
             if f.type and f.type not in TYPES and f.type not in program.structs:
-                raise SilverError(f"`{s.name}.{f.name}` has unknown type `{f.type}`")
+                raise SilverError(f"line {s.line}: `{s.name}.{f.name}` has unknown type `{f.type}`")
     for key in list(program.data):
         program.data[key] = walk(program.data[key], (key,))
 
@@ -512,7 +513,8 @@ def shapes(program):
     out = {s.name: {f.name: f.type or "Any" for f in s.fields} for s in program.structs.values()}
     if program.data:
         if "Data" in out:
-            raise SilverError("a struct named `Data` clashes with the type exported for the data chunk")
+            raise SilverError(
+                f"line {program.structs['Data'].line}: a struct named `Data` clashes with the type exported for the data chunk")
         out["Data"] = {k: value_shape(v) for k, v in program.data.items()}
     return out
 

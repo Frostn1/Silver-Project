@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from silver.lang import VERSION, SilverError, check_json, parse, run
+from silver.lang import VERSION, SilverError, check_json, parse, render, run
 
 
 def check(args):
@@ -32,7 +32,9 @@ def check(args):
     failed = 0
     for path in args:
         try:
-            parse(Path(path).read_text(encoding="utf-8"), path)
+            program = parse(Path(path).read_text(encoding="utf-8"), path)
+            for kind in program.exports:
+                render(program, kind)
         except (SilverError, OSError) as e:
             print(f"{path}: {e}", file=sys.stderr)
             failed += 1
