@@ -1,14 +1,13 @@
-< Person:
-    first name . Text,
+struct Person {
+    first name: Text,
     last name,
-    age . Number => (CurrentYear - Person.year of birth),
-    year of birth
->
+    age: Number = CurrentYear - year of birth,
+    year of birth,
+}
 
 {
-    'CurrentYear' : 2022,
-    'Data' : ["Current Date" "Hello world"  Person[first name='John' | last name= 'Doe' | year of birth=1998] 2017]
-    
+    "CurrentYear": 2022,
+    "Data": ["Current Date", "Hello world", Person { first name: "John", last name: "Doe", year of birth: 1998 }, 2017],
 }
 
 export base

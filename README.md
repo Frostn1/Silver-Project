@@ -49,16 +49,16 @@ The Silver Language is focused on the data itself and how we can manipulate and 
 You can create various structs that can represents chunks of different data, and have it classified as one unit.
 For example we can create a Person struct
 ```js
-< Person:
+struct Person {
     first name,
     last name,
-    age => (CurrentYear - Person.year of birth),
-    year of birth
->
+    age = CurrentYear - year of birth,
+    year of birth,
+}
 ```
 As you can see, we created a new struct named `Person` that holds 4 fields.<br>
 The fields names can be what ever you want, and don't have any limitations, this make is so you can have spaces in the name too !<br><br>
-The keen eye of you have noticed that the `age` field is a bit special, as it holds a delta, i.e. ( `=> (CurrentYear - Person.year of birth)` ).<br><br>
+The keen eye of you have noticed that the `age` field is a bit special, as it holds a delta, i.e. ( `= CurrentYear - year of birth` ).<br><br>
 <hr/>
 
 ### <b>Delta</b>
@@ -68,28 +68,25 @@ This feature makes it that the structure of the final file export is kept and ca
 As we can see age field's delta is subtracting the structs in question `year of birth` from an identifier `CurrentYear`.<br>
 `CurrentYear` is not a special identifier, but it is just a future reference to a constant that will be presentetd in the chunk part of the code file.<br>
 When creating a new Person struct, all of the fields will be initiated with the value given, but if the `age` field will be left empty, the delta will execute with the new data it gathered and create an updated value for it.<br>
-A delta is an expression: numbers, `'text'`, keys from the data chunk, `Struct.field`, `+ - * /`, a leading `-` and parentheses, with the usual precedence. It is parsed once when the struct is read, so a delta that names a field the struct doesn't have fails right there, with its line number, even if no instance ever uses it. Deltas can use other deltas; Silver fills them in the order they need.<br><br>
+A delta is an expression: numbers, `"text"`, the struct's own fields, keys from the data chunk, `+ - * /`, a leading `-` and parentheses, with the usual precedence. A name that spells one of the struct's fields is that field; any other name is a key. It is parsed once when the struct is read, so a delta that names a field the struct doesn't have fails right there, with its line number, even if no instance ever uses it. Deltas can use other deltas; Silver fills them in the order they need.<br><br>
 
 We can see the delta power in action in the following example: 
 ```js
 // Person.si
 
-< Person:
+struct Person {
     first name,
     last name,
-    age => (CurrentYear - Person.year of birth),
-    year of birth
->
-
-{
-    'CurrentYear' : 2022,
-    'John' : Person[first name='John' | last name= 'Doe' | year of birth=1998]
+    age = CurrentYear - year of birth,
+    year of birth,
 }
 
+{
+    "CurrentYear": 2022,
+    "John": Person { first name: "John", last name: "Doe", year of birth: 1998 },
+}
 
-export json
-export yaml
-export raw
+export json, yaml, raw
 ```
 
 Which will export to .json, .yaml .txt files:
@@ -97,7 +94,7 @@ Which will export to .json, .yaml .txt files:
 // Person.json
 {
     "CurrentYear": 2022,
-    "Data": {
+    "John": {
         "first name": "John",
         "last name": "Doe",
         "age": 24,
@@ -117,8 +114,8 @@ John:
 ```js
 // Person.txt
 {
-	CurrentYear :  2022,
-	John : [ John, Doe, 1998, 24 ]
+	CurrentYear : 2022,
+	John : [ John, Doe, 24, 1998 ]
 }
 ```
 
@@ -132,8 +129,7 @@ Futher more, this might have gone unnoticed but Silver will also keep the format
 
 As pretty much any developed programming language has arrays, Silver has its own arrays too.<br>
 Here we call them `data arrays` ( how unique I know ), as they entire language is centerly on the data itself.<br>
-They are written with brackets, like `[2022, 2023]`. Commas are optional: `[2022 2023]` reads the same, so files written for older versions of Silver still work.<br>
-Values that touch, like `[ "John"56"Name"]`, are still read as three values: `"John"`, `56` and `"Name"`.<br>
+They are written like in most languages: brackets, with commas between values, like `[2022, 2023]`. A trailing comma is fine.<br>
 
 ----
 <br>
@@ -141,16 +137,16 @@ As the Silver language is all about being dynamic and taking the load of the use
 
 Example for the capabilities of the data arrays in Silver:
 ```js
-< Person:
+struct Person {
     first name,
     last name,
-    age => (CurrentYear - Person.year of birth),
-    year of birth
->
+    age = CurrentYear - year of birth,
+    year of birth,
+}
 
 {
-    'CurrentYear' : 2022,
-    'Data' : ["Current Date" "Hello world"  Person[first name='John' | last name= 'Doe' | year of birth=1998] 2017]
+    "CurrentYear": 2022,
+    "Data": ["Current Date", "Hello world", Person { first name: "John", last name: "Doe", year of birth: 1998 }, 2017],
 }
 ```
 
@@ -159,11 +155,10 @@ It works the same as any other type of value in Silver so far ( Text, Number, Bo
 A simple example of multi dimensional arrays in Silver:
 ```js
 {
-    'Dates' : [ '11.7.2004' ["Silver" [ 17 False] true 12.2 ] 2021],
+    "Dates": ["11.7.2004", ["Silver", [17, false], true, 12.2], 2021],
 }
 
-export json
-export base
+export json, base
 ```
 
 Which will export to the following json code:
@@ -189,14 +184,14 @@ Which will export to the following json code:
 And to the new type export ( also known as `base` exporting):
 ```haskell
 // Base Export Code
-[ Dates [ Text,  [ Text,  [ Number, Bool ] : List, Bool, Number ] : List, Number ] : List ]
+[ Dates [ Text, [ Text, [ Number, Bool ] : List, Bool, Number ] : List, Number ] : List ]
 ```
 
 <hr/>
 
 ### Exports
 As the languages progresses it will have more and more official implemented export file extensions, which may include : json, yaml, raw, base etc...<br>
-Inorder to use each export ( including future ones that are not implemented at this point of writing ), you would just need to use the `export` keyword and the file type you want to export to.<br>
+Inorder to use each export ( including future ones that are not implemented at this point of writing ), you would just need to use the `export` keyword and the file types you want, like `export json, yaml`.<br>
 This will create an output file, which will hold the same name as the original file name, but with a different file extension.<br>
 
 
@@ -207,17 +202,17 @@ Maybe through another file which will dictate how it is suppose to written in ea
 Side note, all of the exports will show the same example, to have some uniformity.
 ```json
 // Example.si
-< Person:
+struct Person {
     first name,
     last name,
-    age => (CurrentYear - Person.year of birth),
-    year of birth
->
+    age = CurrentYear - year of birth,
+    year of birth,
+}
 
 {
-    ano : 2021,
-    'CurrentYear' : 2022,
-    'Data' : [true "Hello world"  Person[first name='John' | last name= 'Doe' | year of birth=1998] 2017]
+    ano: 2021,
+    "CurrentYear": 2022,
+    "Data": [true, "Hello world", Person { first name: "John", last name: "Doe", year of birth: 1998 }, 2017],
 }
 ```
 - _json_
@@ -282,27 +277,27 @@ In Silver we have all kind of data types, from primitive ones up to user defined
 Primitive data types may include:
 - _Number_ - `1`, `-123`, `13.4`
 - _String_ - `"Silver"`, `'Lorem'`, `''`
-- _Bool_ - `true`, `False`
+- _Bool_ - `true`, `false`
 
 <hr/>
 
 ### <b>Typed Fields</b>
-A field can name its type after a `.`: `Text`, `Number`, `Bool`, `List` or a struct name.
+A field can name its type after a `:`: `Text`, `Number`, `Bool`, `List` or a struct name.
 Silver stops with an error when a value doesn't match.
 ```js
-< Person:
-    first name . Text,
-    age . Number => (CurrentYear - Person.year of birth),
-    year of birth
->
+struct Person {
+    first name: Text,
+    age: Number = CurrentYear - year of birth,
+    year of birth,
+}
 ```
 
 ### <b>Past Keys</b>
 A bare name in a value refers to another key in the file:
 ```js
 {
-    'CurrentYear' : 2022,
-    'Years' : [CurrentYear 2023]
+    "CurrentYear": 2022,
+    "Years": [CurrentYear, 2023],
 }
 ```
 
@@ -332,6 +327,7 @@ A bare name in a value refers to another key in the file:
 - [x] Errors with line numbers<br>
 - [x] pip install and a `silver` command<br>
 - [x] Real lexer and parser; deltas run as expression trees<br>
+- [x] Normal syntax: `struct Name { }`, `Name { field: value }`, commas in arrays<br>
 
 
 ## <b>Similar Projects</b>

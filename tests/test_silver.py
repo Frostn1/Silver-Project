@@ -37,25 +37,28 @@ class Exports(unittest.TestCase):
 
 class Language(unittest.TestCase):
     def test_reference_to_an_earlier_key(self):
-        p = parse("{ 'Year' : 2022, 'Copy' : [Year 1] }")
+        p = parse('{ "Year": 2022, "Copy": [Year, 1] }')
         self.assertEqual(p.data["Copy"], [2022, 1])
 
     def test_typed_field_rejects_wrong_value(self):
-        src = "< P: age . Number >\n{ 'x' : P[age='old'] }"
         with self.assertRaisesRegex(SilverError, "must be Number"):
-            parse(src)
+            parse('struct P { age: Number }\n{ "x": P { age: "old" } }')
 
     def test_unknown_struct_reports_the_line(self):
         with self.assertRaisesRegex(SilverError, "line 2: unknown struct `Dog`"):
-            parse("{\n 'x' : Dog[name='Rex'] }")
+            parse('{\n "x": Dog { name: "Rex" } }')
 
-    def test_delta_is_an_expression_tree(self):
-        p = parse("< P: a, b => P.a * 2 + 1, c => -(P.b - 10) / 2 >\n{ 'x' : P[a=3] }")
+    def test_default_is_an_expression_over_fields_and_keys(self):
+        p = parse('struct P { a, b = a * 2 + n, c = -(b - 10) / 2 }\n{ "n": 1, "x": P { a: 3 } }')
         self.assertEqual(p.data["x"].values, {"a": 3, "b": 7, "c": 1.5})
 
-    def test_bad_delta_fails_where_it_is_written(self):
-        with self.assertRaisesRegex(SilverError, "line 2: `c` is not a field of `P`"):
-            parse("< P: a,\n b => (P.c + 1) >")
+    def test_bad_default_fails_where_it_is_written(self):
+        with self.assertRaisesRegex(SilverError, "line 3: `year born` is not a field of `P`"):
+            parse("struct P {\n  age,\n  next = year born + 1,\n}")
+
+    def test_array_values_need_commas(self):
+        with self.assertRaisesRegex(SilverError, r"line 1: expected `\]`, found `2`"):
+            parse('{ "x": [1 2] }')
 
 
 if __name__ == "__main__":

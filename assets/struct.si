@@ -1,8 +1,7 @@
-
 {
-    'CurrentYear' : 2022,
-    'John' : 'John doe',
-    'float' : 2.5
+    "CurrentYear": 2022,
+    "John": "John doe",
+    "float": 2.5,
 }
 
 export base
