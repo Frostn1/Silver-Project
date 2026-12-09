@@ -29,46 +29,17 @@ There is a current updated syntax highlighter for the language for vs code.
 You can find it at - https://github.com/Frostn1/SilverProject-SyntaxHighlight -.
 
 ## <b>Installation</b>
-Git clone the files to your computer.
+Needs Python 3.8 or newer, nothing else.
 ```
-git clone "https://github.com/Frostn1/Silver-Project"
+pip install git+https://github.com/Frostn1/Silver-Project
+silver Person.si
 ```
-Cd inside of the repo folder itself
-```
-cd Silver-Project
-```
-Make sure you have python 3.8 or higher installed, in order to run the code.<br>
-
-Under the `src` folder you will see `app` folder, this folder holds all of the core code for Silver.<br>
-Inside of it there will be a `main.py` file, which can be used to run Silver on any <b>file</b> of you choosing.  
-As follows ( while sitting in main dir ):
-```
-py -m src.app.main <FILE>
-```
-For block testing of folders check [Silver's Test-Agent](#testing).
+Each `export` line in the file writes a file next to it: `.json`, `.yaml`, `.txt` (raw) or `.base`.
+Errors give the line, for example: `line 7: unknown struct Dog`.
 
 ## <b>Testing</b>
-As of v2.0.0 Silver has an automated tester.
-In order to run it, you will need to run `test.py`, as follows ( while sitting in main dir ):
 ```
-py -m src.test.test --test [FOLDER | FILE ...]
-```
-
-Silver's testers will run on the folder/files given and return an output based of each case return, e.g.
-```
-D:\Programming\Projects\Silver-Project(develop)> py -m src.test.test --test assets/
-Running tests for Silver v1.0.0
-Total of 1 test cases given
-
-assets/const.si ... Passed; in 0.001s
-assets/data_arrays.si ... Passed; in 0.000s
-assets/person.si ... Passed; in 0.002s
-assets/struct.si ... Passed; in 0.000s
-
-Test ended - 4 tests
-
-4 Passed
-Average time of 0.001
+python -m unittest discover -s tests -t .
 ```
 
 ## <b>Docs</b>
@@ -128,19 +99,19 @@ Which will export to .json, .yaml .txt files:
     "Data": {
         "first name": "John",
         "last name": "Doe",
-        "age": "24",
-        "year of birth": "1998"
+        "age": 24,
+        "year of birth": 1998
     }
 }
 ```
 ```yaml
 // Person.yaml
-- CurrentYear: 2022
-- John: 
-    - first name: John
-    - last name: Doe
-    - year of birth: 1998
-    - age: 24
+CurrentYear: 2022
+John:
+  first name: John
+  last name: Doe
+  age: 24
+  year of birth: 1998
 ```
 ```js
 // Person.txt
@@ -161,37 +132,8 @@ Futher more, this might have gone unnoticed but Silver will also keep the format
 As pretty much any developed programming language has arrays, Silver has its own arrays too.<br>
 Here we call them `data arrays` ( how unique I know ), as they entire language is centerly on the data itself.<br>
 They can be initiated with a simple brackets and values inside same as any other language you might know, the only difference being is that instead of separating the values in the array with `,` ( i.e. commas ), in Silver we just separate with spaces between value to value.<br>
-Not following this structure won't always lead to a visible error, as Silver will try and solve your mistake for you by continuing to parse through the data and coming up with a viable export.<br>
-Heads up, it won't always be a pretty one...<br>
+Values that touch, like `[ "John"56"Name"]`, are still read as three values: `"John"`, `56` and `"Name"`.<br>
 
-For example this Silver code, which clearly has an error
-```js
-{
-    'People' : [ "John"56"Name"]
-}
-
-export json
-export yaml
-export raw
-```
-Will lead to a crash when Silver will try to export the code to json, with the following error:<br>
-```SyntaxError: invalid syntax - {"People":["John",56"Name"]}```<br>
-As we can see Silver fails to find the values in the data arrays, because the had no spaces between values, after all there is a limit to Silver's power.<br>
-
-Further more, exporting to yaml and raw for example, won't make Silver crash, but as Silver can't find the values by himself, the solution it will make for the export code won't be a clean\good one.<br>
-Just to show the yaml, raw exports for reference:
-```js
-// Raw export code
-{
-	People : [ "John", 56"Name"]
-}
-```
-```yaml
-// Yaml export code
-- People: 
-    - John
-    - 56Name
-```
 ----
 <br>
 As the Silver language is all about being dynamic and taking the load of the user, all of the data arrays can hold any value that is present in the current code ( i.e. created structs ), and/or primitive types that are present in the language itself ( string, numbers ).
@@ -291,33 +233,35 @@ Side note, all of the exports will show the same example, to have some uniformit
         {
             "first name": "John",
             "last name": "Doe",
-            "age": "24",
-            "year of birth": "1998"
-        }
+            "age": 24,
+            "year of birth": 1998
+        },
+        2017
     ]
 }
 ```
 - _yaml_
 ```yaml
 // Example.yaml
-- ano: 
-    - 2021
-- CurrentYear: 2022
-- Data: 
-    - true
-    - Hello world
-    - first name: John
-    - last name: Doe
-    - age: 24
-    - year of birth: 1998
+ano:
+  - 2021
+CurrentYear: 2022
+Data:
+  - true
+  - Hello world
+  - first name: John
+    last name: Doe
+    age: 24
+    year of birth: 1998
+  - 2017
 ```
 - _raw_
 ```json
 // Example.txt
 {
-	ano : [  2021 ],
-	CurrentYear :  2022,
-	Data : [  true,  Hello world, [ John, Doe, 24, 1998 ] ]
+	ano : [ 2021 ],
+	CurrentYear : 2022,
+	Data : [ true, Hello world, [ John, Doe, 24, 1998 ], 2017 ]
 }
 ```
 - _base_
@@ -326,7 +270,7 @@ Can be mainly used for debugging.
 ```json
 // Example.base
 Person [ first name : Any, last name : Any, age : Any, year of birth : Any ] : Struct
-[ ano [ Number ] : List, CurrentYear : Number, Data [ Bool, Text, Person ] : List ]
+[ ano [ Number ] : List, CurrentYear : Number, Data [ Bool, Text, Person, Number ] : List ]
 ```
 
 <hr/>
@@ -341,11 +285,31 @@ Primitive data types may include:
 
 <hr/>
 
+### <b>Typed Fields</b>
+A field can name its type after a `.`: `Text`, `Number`, `Bool`, `List` or a struct name.
+Silver stops with an error when a value doesn't match.
+```js
+< Person:
+    first name . Text,
+    age . Number => (CurrentYear - Person.year of birth),
+    year of birth
+>
+```
+
+### <b>Past Keys</b>
+A bare name in a value refers to another key in the file:
+```js
+{
+    'CurrentYear' : 2022,
+    'Years' : [CurrentYear 2023]
+}
+```
+
+<hr/>
+
 ## <b>Milestones</b>
 ### Current
-- [ ] Reference Past Keys
 - [ ] Links to other .si files
-- [ ] Strict Struct Field Typing
 - [ ] Chunks As Data Types
 - [ ] Global Constants
 
@@ -362,6 +326,10 @@ Primitive data types may include:
 - [x] Export to definitions < Code Info ><br>
 - [x] Multi Dimensional Data arrays<br>
 - [x] Boolean data type<br>
+- [x] Reference Past Keys<br>
+- [x] Strict Struct Field Typing<br>
+- [x] Errors with line numbers<br>
+- [x] pip install and a `silver` command<br>
 
 
 ## <b>Similar Projects</b>
