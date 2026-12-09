@@ -1,0 +1,16 @@
+[project]
+name = "silver-lang"
+version = "3.0.0"
+description = "Silver: a data language that exports to json, yaml, raw text and type catalogs"
+readme = "README.md"
+requires-python = ">=3.8"
+
+[project.scripts]
+silver = "silver.__main__:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["silver"]

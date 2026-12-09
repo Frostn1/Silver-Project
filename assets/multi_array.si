@@ -1,6 +1,5 @@
 {
-    'Dates' : [ '11.7.2004' ["Silver" [ 17 False] True 12.2 ] 2021]
+    "Dates": ["11.7.2004", ["Silver", [17, false], true, 12.2], 2021],
 }
 
-export json
-export base
+export json, base

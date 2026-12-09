@@ -16,6 +16,9 @@
     * [Data Arrays](#data-arrays)
     * [Exports](#exports)
     * [Data Types](#data-types)
+    * [Imports](#imports)
+    * [Types For Your Code](#types-for-your-code)
+    * [Checking JSON](#checking-json)
 * [MileStones](#milestones)
 
 ---
@@ -29,46 +32,18 @@ There is a current updated syntax highlighter for the language for vs code.
 You can find it at - https://github.com/Frostn1/SilverProject-SyntaxHighlight -.
 
 ## <b>Installation</b>
-Git clone the files to your computer.
+Needs Python 3.8 or newer, nothing else.
 ```
-git clone "https://github.com/Frostn1/Silver-Project"
+pip install git+https://github.com/Frostn1/Silver-Project
+silver Person.si
 ```
-Cd inside of the repo folder itself
-```
-cd Silver-Project
-```
-Make sure you have python 3.8 or higher installed, in order to run the code.<br>
-
-Under the `src` folder you will see `app` folder, this folder holds all of the core code for Silver.<br>
-Inside of it there will be a `main.py` file, which can be used to run Silver on any <b>file</b> of you choosing.  
-As follows ( while sitting in main dir ):
-```
-py -m src.app.main <FILE>
-```
-For block testing of folders check [Silver's Test-Agent](#testing).
+Each format after `export` writes a file next to it: `.json`, `.yaml`, `.txt` (raw), `.base`, `.ts`, `.schema.json` or `.py` (pydantic).
+`silver check Person.si` reports errors without writing anything.
+Errors give the line, for example: `line 7: unknown struct Dog`.
 
 ## <b>Testing</b>
-As of v2.0.0 Silver has an automated tester.
-In order to run it, you will need to run `test.py`, as follows ( while sitting in main dir ):
 ```
-py -m src.test.test --test [FOLDER | FILE ...]
-```
-
-Silver's testers will run on the folder/files given and return an output based of each case return, e.g.
-```
-D:\Programming\Projects\Silver-Project(develop)> py -m src.test.test --test assets/
-Running tests for Silver v1.0.0
-Total of 1 test cases given
-
-assets/const.si ... Passed; in 0.001s
-assets/data_arrays.si ... Passed; in 0.000s
-assets/person.si ... Passed; in 0.002s
-assets/struct.si ... Passed; in 0.000s
-
-Test ended - 4 tests
-
-4 Passed
-Average time of 0.001
+python -m unittest discover -s tests -t .
 ```
 
 ## <b>Docs</b>
@@ -78,16 +53,16 @@ The Silver Language is focused on the data itself and how we can manipulate and 
 You can create various structs that can represents chunks of different data, and have it classified as one unit.
 For example we can create a Person struct
 ```js
-< Person:
+struct Person {
     first name,
     last name,
-    age => (CurrentYear - Person.year of birth),
-    year of birth
->
+    age = CurrentYear - year of birth,
+    year of birth,
+}
 ```
 As you can see, we created a new struct named `Person` that holds 4 fields.<br>
 The fields names can be what ever you want, and don't have any limitations, this make is so you can have spaces in the name too !<br><br>
-The keen eye of you have noticed that the `age` field is a bit special, as it holds a delta, i.e. ( `=> (CurrentYear - Person.year of birth)` ).<br><br>
+The keen eye of you have noticed that the `age` field is a bit special, as it holds a delta, i.e. ( `= CurrentYear - year of birth` ).<br><br>
 <hr/>
 
 ### <b>Delta</b>
@@ -96,28 +71,26 @@ This feature makes it that the structure of the final file export is kept and ca
 
 As we can see age field's delta is subtracting the structs in question `year of birth` from an identifier `CurrentYear`.<br>
 `CurrentYear` is not a special identifier, but it is just a future reference to a constant that will be presentetd in the chunk part of the code file.<br>
-When creating a new Person struct, all of the fields will be initiated with the value given, but if the `age` field will be left empty, the delta will execute with the new data it gathered and create an updated value for it.<br><br>
+When creating a new Person struct, all of the fields will be initiated with the value given, but if the `age` field will be left empty, the delta will execute with the new data it gathered and create an updated value for it.<br>
+A delta is an expression: numbers, `"text"`, the struct's own fields, keys from the data chunk, `+ - * /`, a leading `-` and parentheses, with the usual precedence. A name that spells one of the struct's fields is that field; any other name is a key. It is parsed once when the struct is read, so a delta that names a field the struct doesn't have fails right there, with its line number, even if no instance ever uses it. Deltas can use other deltas; Silver fills them in the order they need.<br><br>
 
 We can see the delta power in action in the following example: 
 ```js
 // Person.si
 
-< Person:
+struct Person {
     first name,
     last name,
-    age => (CurrentYear - Person.year of birth),
-    year of birth
->
-
-{
-    'CurrentYear' : 2022,
-    'John' : Person[first name='John' | last name= 'Doe' | year of birth=1998]
+    age = CurrentYear - year of birth,
+    year of birth,
 }
 
+{
+    "CurrentYear": 2022,
+    "John": Person { first name: "John", last name: "Doe", year of birth: 1998 },
+}
 
-export json
-export yaml
-export raw
+export json, yaml, raw
 ```
 
 Which will export to .json, .yaml .txt files:
@@ -125,28 +98,28 @@ Which will export to .json, .yaml .txt files:
 // Person.json
 {
     "CurrentYear": 2022,
-    "Data": {
+    "John": {
         "first name": "John",
         "last name": "Doe",
-        "age": "24",
-        "year of birth": "1998"
+        "age": 24,
+        "year of birth": 1998
     }
 }
 ```
 ```yaml
 // Person.yaml
-- CurrentYear: 2022
-- John: 
-    - first name: John
-    - last name: Doe
-    - year of birth: 1998
-    - age: 24
+CurrentYear: 2022
+John:
+  first name: John
+  last name: Doe
+  age: 24
+  year of birth: 1998
 ```
 ```js
 // Person.txt
 {
-	CurrentYear :  2022,
-	John : [ John, Doe, 1998, 24 ]
+	CurrentYear : 2022,
+	John : [ John, Doe, 24, 1998 ]
 }
 ```
 
@@ -160,54 +133,24 @@ Futher more, this might have gone unnoticed but Silver will also keep the format
 
 As pretty much any developed programming language has arrays, Silver has its own arrays too.<br>
 Here we call them `data arrays` ( how unique I know ), as they entire language is centerly on the data itself.<br>
-They can be initiated with a simple brackets and values inside same as any other language you might know, the only difference being is that instead of separating the values in the array with `,` ( i.e. commas ), in Silver we just separate with spaces between value to value.<br>
-Not following this structure won't always lead to a visible error, as Silver will try and solve your mistake for you by continuing to parse through the data and coming up with a viable export.<br>
-Heads up, it won't always be a pretty one...<br>
+They are written like in most languages: brackets, with commas between values, like `[2022, 2023]`. A trailing comma is fine.<br>
 
-For example this Silver code, which clearly has an error
-```js
-{
-    'People' : [ "John"56"Name"]
-}
-
-export json
-export yaml
-export raw
-```
-Will lead to a crash when Silver will try to export the code to json, with the following error:<br>
-```SyntaxError: invalid syntax - {"People":["John",56"Name"]}```<br>
-As we can see Silver fails to find the values in the data arrays, because the had no spaces between values, after all there is a limit to Silver's power.<br>
-
-Further more, exporting to yaml and raw for example, won't make Silver crash, but as Silver can't find the values by himself, the solution it will make for the export code won't be a clean\good one.<br>
-Just to show the yaml, raw exports for reference:
-```js
-// Raw export code
-{
-	People : [ "John", 56"Name"]
-}
-```
-```yaml
-// Yaml export code
-- People: 
-    - John
-    - 56Name
-```
 ----
 <br>
 As the Silver language is all about being dynamic and taking the load of the user, all of the data arrays can hold any value that is present in the current code ( i.e. created structs ), and/or primitive types that are present in the language itself ( string, numbers ).
 
 Example for the capabilities of the data arrays in Silver:
 ```js
-< Person:
+struct Person {
     first name,
     last name,
-    age => (CurrentYear - Person.year of birth),
-    year of birth
->
+    age = CurrentYear - year of birth,
+    year of birth,
+}
 
 {
-    'CurrentYear' : 2022,
-    'Data' : ["Current Date" "Hello world"  Person[first name='John' | last name= 'Doe' | year of birth=1998] 2017]
+    "CurrentYear": 2022,
+    "Data": ["Current Date", "Hello world", Person { first name: "John", last name: "Doe", year of birth: 1998 }, 2017],
 }
 ```
 
@@ -216,11 +159,10 @@ It works the same as any other type of value in Silver so far ( Text, Number, Bo
 A simple example of multi dimensional arrays in Silver:
 ```js
 {
-    'Dates' : [ '11.7.2004' ["Silver" [ 17 False] true 12.2 ] 2021],
+    "Dates": ["11.7.2004", ["Silver", [17, false], true, 12.2], 2021],
 }
 
-export json
-export base
+export json, base
 ```
 
 Which will export to the following json code:
@@ -246,14 +188,14 @@ Which will export to the following json code:
 And to the new type export ( also known as `base` exporting):
 ```haskell
 // Base Export Code
-[ Dates [ Text,  [ Text,  [ Number, Bool ] : List, Bool, Number ] : List, Number ] : List ]
+[ Dates [ Text, [ Text, [ Number, Bool ] : List, Bool, Number ] : List, Number ] : List ]
 ```
 
 <hr/>
 
 ### Exports
 As the languages progresses it will have more and more official implemented export file extensions, which may include : json, yaml, raw, base etc...<br>
-Inorder to use each export ( including future ones that are not implemented at this point of writing ), you would just need to use the `export` keyword and the file type you want to export to.<br>
+Inorder to use each export ( including future ones that are not implemented at this point of writing ), you would just need to use the `export` keyword and the file types you want, like `export json, yaml`.<br>
 This will create an output file, which will hold the same name as the original file name, but with a different file extension.<br>
 
 
@@ -264,17 +206,17 @@ Maybe through another file which will dictate how it is suppose to written in ea
 Side note, all of the exports will show the same example, to have some uniformity.
 ```json
 // Example.si
-< Person:
+struct Person {
     first name,
     last name,
-    age => (CurrentYear - Person.year of birth),
-    year of birth
->
+    age = CurrentYear - year of birth,
+    year of birth,
+}
 
 {
-    ano : 2021,
-    'CurrentYear' : 2022,
-    'Data' : [true "Hello world"  Person[first name='John' | last name= 'Doe' | year of birth=1998] 2017]
+    ano: 2021,
+    "CurrentYear": 2022,
+    "Data": [true, "Hello world", Person { first name: "John", last name: "Doe", year of birth: 1998 }, 2017],
 }
 ```
 - _json_
@@ -291,33 +233,35 @@ Side note, all of the exports will show the same example, to have some uniformit
         {
             "first name": "John",
             "last name": "Doe",
-            "age": "24",
-            "year of birth": "1998"
-        }
+            "age": 24,
+            "year of birth": 1998
+        },
+        2017
     ]
 }
 ```
 - _yaml_
 ```yaml
 // Example.yaml
-- ano: 
-    - 2021
-- CurrentYear: 2022
-- Data: 
-    - true
-    - Hello world
-    - first name: John
-    - last name: Doe
-    - age: 24
-    - year of birth: 1998
+ano:
+  - 2021
+CurrentYear: 2022
+Data:
+  - true
+  - Hello world
+  - first name: John
+    last name: Doe
+    age: 24
+    year of birth: 1998
+  - 2017
 ```
 - _raw_
 ```json
 // Example.txt
 {
-	ano : [  2021 ],
-	CurrentYear :  2022,
-	Data : [  true,  Hello world, [ John, Doe, 24, 1998 ] ]
+	ano : [ 2021 ],
+	CurrentYear : 2022,
+	Data : [ true, Hello world, [ John, Doe, 24, 1998 ], 2017 ]
 }
 ```
 - _base_
@@ -326,7 +270,7 @@ Can be mainly used for debugging.
 ```json
 // Example.base
 Person [ first name : Any, last name : Any, age : Any, year of birth : Any ] : Struct
-[ ano [ Number ] : List, CurrentYear : Number, Data [ Bool, Text, Person ] : List ]
+[ ano [ Number ] : List, CurrentYear : Number, Data [ Bool, Text, Person, Number ] : List ]
 ```
 
 <hr/>
@@ -337,15 +281,67 @@ In Silver we have all kind of data types, from primitive ones up to user defined
 Primitive data types may include:
 - _Number_ - `1`, `-123`, `13.4`
 - _String_ - `"Silver"`, `'Lorem'`, `''`
-- _Bool_ - `true`, `False`
+- _Bool_ - `true`, `false`
+
+<hr/>
+
+### <b>Typed Fields</b>
+A field can name its type after a `:`: `Text`, `Number`, `Bool`, `List` or a struct name.
+Silver stops with an error when a value doesn't match, and a typed field must be given unless it has a formula.
+```js
+struct Person {
+    first name: Text,
+    age: Number = CurrentYear - year of birth,
+    year of birth,
+}
+```
+
+### <b>Past Keys</b>
+A bare name in a value refers to another key in the file:
+```js
+{
+    "CurrentYear": 2022,
+    "Years": [CurrentYear, 2023],
+}
+```
+
+### <b>Imports</b>
+`import` takes the structs of another file, by a path relative to the importing file.
+Its data and exports are left out, so a file of shared structs can be imported anywhere.
+A file that imports itself, directly or through others, is an error.
+```js
+import "shapes.si"
+
+{
+    "John": Person { first name: "John", year of birth: 1998 },
+}
+```
+
+### <b>Types For Your Code</b>
+The same file can write the types that describe its data, so code that reads the export knows its shape:
+```js
+export json, ts, schema, pydantic
+```
+- _ts_ writes `Person.ts` with a TypeScript `interface` per struct, plus `Data` for the whole file.
+- _schema_ writes `Person.schema.json`, a JSON Schema (2020-12) for the JSON export, with a `$defs` entry per struct.
+- _pydantic_ writes `Person.py`, a Pydantic v2 model per struct. Field names with spaces become `first_name` with `alias="first name"`.
+
+`Text`, `Number`, `Bool` and `List` map to each language's type; a field with no type is `unknown` / `{}` / `Any`.
+Extra keys are not allowed, and every field is required, since Silver always writes every field.
+
+### <b>Checking JSON</b>
+`silver check` tests files without writing anything:
+```
+silver check Person.si                                   # the .si file itself
+silver check people.json --against Person.si --struct Person   # an object, or a list of them
+silver check data.json --against Person.si               # the whole data chunk
+```
+Problems are listed with where they are, for example `people.json: [1].age: expected Number, got Text`, and the exit code is 1.
 
 <hr/>
 
 ## <b>Milestones</b>
 ### Current
-- [ ] Reference Past Keys
-- [ ] Links to other .si files
-- [ ] Strict Struct Field Typing
 - [ ] Chunks As Data Types
 - [ ] Global Constants
 
@@ -362,6 +358,15 @@ Primitive data types may include:
 - [x] Export to definitions < Code Info ><br>
 - [x] Multi Dimensional Data arrays<br>
 - [x] Boolean data type<br>
+- [x] Reference Past Keys<br>
+- [x] Strict Struct Field Typing<br>
+- [x] Errors with line numbers<br>
+- [x] pip install and a `silver` command<br>
+- [x] Real lexer and parser; deltas run as expression trees<br>
+- [x] Imports of other .si files<br>
+- [x] TypeScript, JSON Schema and Pydantic exports<br>
+- [x] `silver check` for .si and JSON files<br>
+- [x] Normal syntax: `struct Name { }`, `Name { field: value }`, commas in arrays<br>
 
 
 ## <b>Similar Projects</b>

@@ -1,8 +1,8 @@
 {
-    'True' : True,
-    'False' : False,
-    'BoolList' : [True True False],
-    ano : True
+    "True": true,
+    "False": false,
+    "BoolList": [true, true, false],
+    ano: true,
 }
 
 export base
