@@ -67,7 +67,8 @@ This feature makes it that the structure of the final file export is kept and ca
 
 As we can see age field's delta is subtracting the structs in question `year of birth` from an identifier `CurrentYear`.<br>
 `CurrentYear` is not a special identifier, but it is just a future reference to a constant that will be presentetd in the chunk part of the code file.<br>
-When creating a new Person struct, all of the fields will be initiated with the value given, but if the `age` field will be left empty, the delta will execute with the new data it gathered and create an updated value for it.<br><br>
+When creating a new Person struct, all of the fields will be initiated with the value given, but if the `age` field will be left empty, the delta will execute with the new data it gathered and create an updated value for it.<br>
+A delta is an expression: numbers, `'text'`, keys from the data chunk, `Struct.field`, `+ - * /`, a leading `-` and parentheses, with the usual precedence. It is parsed once when the struct is read, so a delta that names a field the struct doesn't have fails right there, with its line number, even if no instance ever uses it. Deltas can use other deltas; Silver fills them in the order they need.<br><br>
 
 We can see the delta power in action in the following example: 
 ```js
@@ -131,7 +132,7 @@ Futher more, this might have gone unnoticed but Silver will also keep the format
 
 As pretty much any developed programming language has arrays, Silver has its own arrays too.<br>
 Here we call them `data arrays` ( how unique I know ), as they entire language is centerly on the data itself.<br>
-They can be initiated with a simple brackets and values inside same as any other language you might know, the only difference being is that instead of separating the values in the array with `,` ( i.e. commas ), in Silver we just separate with spaces between value to value.<br>
+They are written with brackets, like `[2022, 2023]`. Commas are optional: `[2022 2023]` reads the same, so files written for older versions of Silver still work.<br>
 Values that touch, like `[ "John"56"Name"]`, are still read as three values: `"John"`, `56` and `"Name"`.<br>
 
 ----
@@ -330,6 +331,7 @@ A bare name in a value refers to another key in the file:
 - [x] Strict Struct Field Typing<br>
 - [x] Errors with line numbers<br>
 - [x] pip install and a `silver` command<br>
+- [x] Real lexer and parser; deltas run as expression trees<br>
 
 
 ## <b>Similar Projects</b>

@@ -1,4 +1,4 @@
-"""Silver: parse a .si file, fill in deltas and write the exports it asks for."""
+"""Silver: lex and parse a .si file, run its deltas and write the exports it asks for."""
 import json
 import re
 from dataclasses import dataclass, field
@@ -48,191 +48,239 @@ class Program:
     exports: list
 
 
-class Reader:
+@dataclass
+class Token:
+    kind: str  # str, num, name, op, end
+    text: str
+    line: int
+
+
+TOKEN = re.compile(r"""
+    (?P<skip>\s+|//[^\n]*)
+  | (?P<str>'[^'\n]*'|"[^"\n]*")
+  | (?P<num>\d+(?:\.\d+)?(?![\w.]))
+  | (?P<name>[A-Za-z_][A-Za-z0-9_]*)
+  | (?P<op>=>|[<>{}\[\]():,.|=+\-*/])
+""", re.X)
+
+
+def lex(text):
+    tokens, pos, line = [], 0, 1
+    while pos < len(text):
+        m = TOKEN.match(text, pos)
+        if not m:
+            what = "unclosed string" if text[pos] in "'\"" else f"unexpected `{text[pos]}`"
+            raise SilverError(f"line {line}: {what}")
+        if m.lastgroup != "skip":
+            tokens.append(Token(m.lastgroup, m.group(), line))
+        line += m.group().count("\n")
+        pos = m.end()
+    tokens.append(Token("end", "end of file", line))
+    return tokens
+
+
+class Parser:
     def __init__(self, text):
-        self.text, self.pos = text, 0
+        self.tokens, self.i = lex(text), 0
+        self.structs, self.data, self.exports, self.anonymous = {}, {}, [], []
 
-    @property
-    def line(self):
-        return self.text.count("\n", 0, self.pos) + 1
+    def peek(self, k=0):
+        return self.tokens[min(self.i + k, len(self.tokens) - 1)]
 
-    def fail(self, message):
-        raise SilverError(f"line {self.line}: {message}")
+    def next(self):
+        tok = self.peek()
+        self.i += 1
+        return tok
 
-    def skip(self):
-        while self.pos < len(self.text):
-            if self.text[self.pos].isspace():
-                self.pos += 1
-            elif self.text.startswith("//", self.pos):
-                end = self.text.find("\n", self.pos)
-                self.pos = len(self.text) if end < 0 else end
-            else:
-                return
+    def fail(self, message, tok=None):
+        raise SilverError(f"line {(tok or self.peek()).line}: {message}")
 
-    def peek(self):
-        self.skip()
-        return self.text[self.pos] if self.pos < len(self.text) else ""
+    def at(self, text):
+        tok = self.peek()
+        return tok.kind == "op" and tok.text == text
 
-    def expect(self, s):
-        self.skip()
-        if not self.text.startswith(s, self.pos):
-            found = self.text[self.pos:self.pos + 12].split("\n")[0] or "end of file"
-            self.fail(f"expected `{s}`, found `{found}`")
-        self.pos += len(s)
-
-    def accept(self, s):
-        self.skip()
-        if self.text.startswith(s, self.pos):
-            self.pos += len(s)
+    def accept(self, text):
+        if self.at(text):
+            self.i += 1
             return True
         return False
 
-    def until(self, stops):
-        """Reads text up to the first of `stops`, trimmed. Field names may hold spaces."""
-        self.skip()
-        start = self.pos
-        while self.pos < len(self.text) and not any(self.text.startswith(s, self.pos) for s in stops):
-            self.pos += 1
-        return self.text[start:self.pos].strip()
+    def expect(self, text):
+        if not self.accept(text):
+            self.fail(f"expected `{text}`, found `{self.peek().text}`")
 
-    def word(self):
-        self.skip()
-        m = re.compile(r"[A-Za-z_][A-Za-z0-9_]*").match(self.text, self.pos)
-        if not m:
-            self.fail("expected a name")
-        self.pos = m.end()
-        return m.group()
+    def name(self):
+        if self.peek().kind != "name":
+            self.fail(f"expected a name, found `{self.peek().text}`")
+        return self.next().text
+
+    def words(self, what):
+        """A field name: one or more words, so `year of birth` is one name."""
+        parts = []
+        while self.peek().kind in ("name", "num"):
+            parts.append(self.next().text)
+        if not parts:
+            self.fail(f"expected {what}, found `{self.peek().text}`")
+        return " ".join(parts)
+
+    def program(self):
+        while self.peek().kind != "end":
+            if self.at("<"):
+                self.struct()
+            elif self.at("{"):
+                self.chunk()
+            elif self.peek().text == "export":
+                self.next()
+                tok = self.peek()
+                kind = self.name()
+                if kind not in EXTENSIONS:
+                    self.fail(f"unknown export `{kind}`; valid exports are {', '.join(EXTENSIONS)}", tok)
+                self.exports.append(kind)
+            else:
+                self.fail(f"unexpected `{self.peek().text}`")
+        data = {"ano": self.anonymous, **self.data} if self.anonymous else self.data
+        return Program(self.structs, data, self.exports)
+
+    def struct(self):
+        self.expect("<")
+        tok = self.peek()
+        struct = Struct(self.name(), [])
+        if struct.name in self.structs:
+            self.fail(f"struct `{struct.name}` is declared twice", tok)
+        self.expect(":")
+        while not self.accept(">"):
+            f = Field(self.words("a field name"))
+            if self.accept("."):
+                f.type = self.name()
+            if self.accept("=>"):
+                f.delta = self.expr(struct)
+            struct.fields.append(f)
+            if not self.accept(","):
+                self.expect(">")
+                break
+        self.structs[struct.name] = struct
+        for f in struct.fields:
+            if f.delta:
+                check_fields(f.delta, struct)
+
+    def chunk(self):
+        self.expect("{")
+        while not self.accept("}"):
+            tok = self.peek()
+            if tok.kind == "str":
+                key = self.next().text[1:-1]
+            else:
+                key = self.name()
+            self.expect(":")
+            value = self.value()
+            if key == "ano":
+                self.anonymous.append(value)
+            elif key in self.data:
+                self.fail(f"key `{key}` is set twice", tok)
+            else:
+                self.data[key] = value
+            if not self.accept(","):
+                self.expect("}")
+                break
+
+    def value(self):
+        tok = self.next()
+        if tok.kind == "str":
+            return tok.text[1:-1]
+        if tok.kind == "num":
+            return number(tok.text)
+        if tok.kind == "op" and tok.text == "-" and self.peek().kind == "num":
+            return -number(self.next().text)
+        if tok.kind == "op" and tok.text == "[":
+            items = []
+            while not self.accept("]"):
+                if self.peek().kind == "end":
+                    self.fail("unclosed `[`", tok)
+                items.append(self.value())
+                self.accept(",")
+            return items
+        if tok.kind == "name":
+            if tok.text.lower() in ("true", "false"):
+                return tok.text.lower() == "true"
+            if self.at("["):
+                return self.instance(tok)
+            return Ref(tok.text, tok.line)
+        self.fail(f"expected a value, found `{tok.text}`", tok)
+
+    def instance(self, tok):
+        struct = self.structs.get(tok.text)
+        if not struct:
+            self.fail(f"unknown struct `{tok.text}`", tok)
+        names = [f.name for f in struct.fields]
+        self.expect("[")
+        inst = Instance(struct)
+        while not self.accept("]"):
+            ftok = self.peek()
+            fname = self.words("a field name")
+            if fname not in names:
+                self.fail(f"`{fname}` is not a field of `{struct.name}`; fields are {', '.join(names)}", ftok)
+            self.expect("=")
+            inst.values[fname] = self.value()
+            if not self.accept("|"):
+                self.expect("]")
+                break
+        return inst
+
+    # Deltas: sum > product > unary > atom, parsed once into a tree.
+    def expr(self, struct):
+        node = self.product(struct)
+        while self.peek().text in ("+", "-") and self.peek().kind == "op":
+            op = self.next().text
+            node = ("bin", op, node, self.product(struct))
+        return node
+
+    def product(self, struct):
+        node = self.unary(struct)
+        while self.peek().text in ("*", "/") and self.peek().kind == "op":
+            op = self.next().text
+            node = ("bin", op, node, self.unary(struct))
+        return node
+
+    def unary(self, struct):
+        if self.accept("-"):
+            return ("neg", self.unary(struct))
+        return self.atom(struct)
+
+    def atom(self, struct):
+        tok = self.next()
+        if tok.kind == "op" and tok.text == "(":
+            node = self.expr(struct)
+            self.expect(")")
+            return node
+        if tok.kind == "num":
+            return ("lit", number(tok.text))
+        if tok.kind == "str":
+            return ("lit", tok.text[1:-1])
+        if tok.kind == "name":
+            if self.accept("."):
+                if tok.text != struct.name:
+                    self.fail(f"`{tok.text}.…` in a delta of `{struct.name}`: use `{struct.name}.field`", tok)
+                return ("field", self.words("a field name"), tok.line)
+            return ("key", tok.text, tok.line)
+        self.fail(f"expected a value in delta, found `{tok.text}`", tok)
+
+
+def number(text):
+    return float(text) if "." in text else int(text)
+
+
+def check_fields(node, struct):
+    if node[0] == "field" and node[1] not in [f.name for f in struct.fields]:
+        raise SilverError(f"line {node[2]}: `{node[1]}` is not a field of `{struct.name}`")
+    for child in node[1:]:
+        if isinstance(child, tuple):
+            check_fields(child, struct)
 
 
 def parse(text):
-    r = Reader(text)
-    structs, data, exports, anonymous = {}, {}, [], []
-    while r.peek():
-        c = r.peek()
-        if c == "<":
-            s = parse_struct(r)
-            if s.name in structs:
-                r.fail(f"struct `{s.name}` is declared twice")
-            structs[s.name] = s
-        elif c == "{":
-            parse_chunk(r, structs, data, anonymous)
-        elif r.accept("export"):
-            kind = r.word()
-            if kind not in EXTENSIONS:
-                r.fail(f"unknown export `{kind}`; valid exports are {', '.join(EXTENSIONS)}")
-            exports.append(kind)
-        else:
-            r.fail(f"unexpected `{c}`")
-    if anonymous:
-        data = {"ano": anonymous, **data}
-    program = Program(structs, data, exports)
+    program = Parser(text).program()
     resolve(program)
     return program
-
-
-def parse_struct(r):
-    r.expect("<")
-    name = r.word()
-    r.expect(":")
-    fields = []
-    while not r.accept(">"):
-        f = Field(r.until((",", ".", "=>", ">")))
-        if not f.name:
-            r.fail(f"empty field name in struct `{name}`")
-        if r.accept("."):
-            f.type = r.word()
-        if r.accept("=>"):
-            r.expect("(")
-            depth, start = 1, r.pos
-            while depth:
-                if r.pos >= len(r.text):
-                    r.fail(f"unclosed `(` in delta of `{f.name}`")
-                depth += {"(": 1, ")": -1}.get(r.text[r.pos], 0)
-                r.pos += 1
-            f.delta = r.text[start:r.pos - 1].strip()
-        fields.append(f)
-        if not r.accept(","):
-            r.expect(">")
-            break
-    return Struct(name, fields)
-
-
-def parse_chunk(r, structs, data, anonymous):
-    r.expect("{")
-    while not r.accept("}"):
-        if r.peek() in "'\"":
-            key = parse_string(r)
-        else:
-            key = r.word()
-        r.expect(":")
-        value = parse_value(r, structs, data)
-        if key == "ano":
-            anonymous.append(value)
-        else:
-            if key in data:
-                r.fail(f"key `{key}` is set twice")
-            data[key] = value
-        if not r.accept(","):
-            r.expect("}")
-            break
-
-
-def parse_string(r):
-    quote = r.peek()
-    r.pos += 1
-    end = r.text.find(quote, r.pos)
-    if end < 0:
-        r.fail("unclosed string")
-    value, r.pos = r.text[r.pos:end], end + 1
-    return value
-
-
-NUMBER = re.compile(r"-?\d+(\.\d+)?(?![\w.])")
-
-
-def parse_value(r, structs, data):
-    c = r.peek()
-    if c in "'\"":
-        return parse_string(r)
-    if c == "[":
-        r.pos += 1
-        items = []
-        while not r.accept("]"):
-            if not r.peek():
-                r.fail("unclosed `[`")
-            items.append(parse_value(r, structs, data))
-            r.accept(",")
-        return items
-    m = NUMBER.match(r.text, r.pos)
-    if m:
-        r.pos = m.end()
-        return float(m.group()) if m.group(1) else int(m.group())
-    line = r.line
-    name = r.word()
-    if name.lower() in ("true", "false"):
-        return name.lower() == "true"
-    if r.peek() == "[":
-        return parse_instance(r, name, structs, data)
-    return Ref(name, line)
-
-
-def parse_instance(r, name, structs, data):
-    struct = structs.get(name)
-    if not struct:
-        r.fail(f"unknown struct `{name}`")
-    names = [f.name for f in struct.fields]
-    r.expect("[")
-    inst = Instance(struct)
-    while not r.accept("]"):
-        fname = r.until(("=", "]"))
-        if fname not in names:
-            r.fail(f"`{fname}` is not a field of `{name}`; fields are {', '.join(names)}")
-        r.expect("=")
-        inst.values[fname] = parse_value(r, structs, data)
-        if not r.accept("|"):
-            r.expect("]")
-            break
-    return inst
 
 
 def type_name(v):
@@ -295,75 +343,34 @@ def resolve(program):
 
 
 WAIT = object()
-OPERAND = re.compile(r"\s*([+\-*/()])\s*")
 
 
-def evaluate(expr, inst, program):
-    """Evaluates + - * / over numbers, strings, keys and `Struct.field`. Returns WAIT if a field isn't filled yet."""
-    tokens = [t for t in OPERAND.split(expr) if t.strip()]
-    values = {}
-    for i, tok in enumerate(tokens):
-        tok = tok.strip()
-        if tok in "+-*/()":
-            continue
-        if NUMBER.fullmatch(tok):
-            values[i] = float(tok) if "." in tok else int(tok)
-        elif tok[0] in "'\"" and tok[-1] == tok[0]:
-            values[i] = tok[1:-1]
-        elif tok.startswith(inst.struct.name + "."):
-            fname = tok[len(inst.struct.name) + 1:]
-            if fname not in [f.name for f in inst.struct.fields]:
-                raise SilverError(f"delta `{expr}`: `{fname}` is not a field of `{inst.struct.name}`")
-            if fname not in inst.values:
-                return WAIT
-            values[i] = inst.values[fname]
-        elif tok in program.data and not isinstance(program.data[tok], Ref):
-            values[i] = program.data[tok]
-        else:
-            raise SilverError(f"delta `{expr}`: unknown name `{tok}`")
-    if any(v == "" for v in values.values()):
+def evaluate(node, inst, program):
+    """Evaluates a delta tree. Returns WAIT if it needs a field that isn't filled yet."""
+    kind = node[0]
+    if kind == "lit":
+        return node[1]
+    if kind == "field":
+        return inst.values.get(node[1], WAIT)
+    if kind == "key":
+        value = program.data.get(node[1])
+        if value is None or isinstance(value, Ref):
+            raise SilverError(f"line {node[2]}: `{node[1]}` is not a key defined before it is used")
+        return value
+    args = [evaluate(n, inst, program) for n in (node[2:] if kind == "bin" else node[1:])]
+    if WAIT in args:
+        return WAIT
+    if "" in args:
         return ""
-    pos = 0
-
-    def atom():
-        nonlocal pos
-        tok = tokens[pos].strip()
-        if tok == "(":
-            pos += 1
-            v = sum_()
-            pos += 1
-            return v
-        if tok == "-":
-            pos += 1
-            return -atom()
-        v = values[pos]
-        pos += 1
-        return v
-
-    def product():
-        nonlocal pos
-        v = atom()
-        while pos < len(tokens) and tokens[pos].strip() in "*/":
-            op = tokens[pos].strip()
-            pos += 1
-            rhs = atom()
-            v = v * rhs if op == "*" else v / rhs
-        return v
-
-    def sum_():
-        nonlocal pos
-        v = product()
-        while pos < len(tokens) and tokens[pos].strip() in "+-":
-            op = tokens[pos].strip()
-            pos += 1
-            rhs = product()
-            v = v + rhs if op == "+" else v - rhs
-        return v
-
     try:
-        result = sum_()
+        if kind == "neg":
+            return -args[0]
+        a, b = args
+        result = {"+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b, "/": lambda: a / b}[node[1]]()
     except TypeError:
-        raise SilverError(f"delta `{expr}` mixes text and numbers")
+        raise SilverError(f"delta in `{inst.struct.name}` mixes text and numbers")
+    except ZeroDivisionError:
+        raise SilverError(f"delta in `{inst.struct.name}` divides by zero")
     return int(result) if isinstance(result, float) and result.is_integer() else result
 
 

@@ -49,6 +49,14 @@ class Language(unittest.TestCase):
         with self.assertRaisesRegex(SilverError, "line 2: unknown struct `Dog`"):
             parse("{\n 'x' : Dog[name='Rex'] }")
 
+    def test_delta_is_an_expression_tree(self):
+        p = parse("< P: a, b => P.a * 2 + 1, c => -(P.b - 10) / 2 >\n{ 'x' : P[a=3] }")
+        self.assertEqual(p.data["x"].values, {"a": 3, "b": 7, "c": 1.5})
+
+    def test_bad_delta_fails_where_it_is_written(self):
+        with self.assertRaisesRegex(SilverError, "line 2: `c` is not a field of `P`"):
+            parse("< P: a,\n b => (P.c + 1) >")
+
 
 if __name__ == "__main__":
     unittest.main()
