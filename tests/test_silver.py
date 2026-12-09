@@ -86,7 +86,7 @@ class Language(unittest.TestCase):
             parse("struct P {\n  age,\n  next = year born + 1,\n}")
 
     def test_typed_field_must_be_given(self):
-        with self.assertRaisesRegex(SilverError, "`P.age` is Number but has no value"):
+        with self.assertRaisesRegex(SilverError, "line 2: `P.age` is Number but has no value"):
             parse('struct P { age: Number }\n{ "x": P { } }')
 
     def test_import_takes_structs_and_stops_cycles(self):

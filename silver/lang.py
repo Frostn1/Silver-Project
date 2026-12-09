@@ -31,6 +31,7 @@ class Struct:
 @dataclass
 class Instance:
     struct: Struct
+    line: int
     values: dict = field(default_factory=dict)
 
     def ordered(self):
@@ -246,7 +247,7 @@ class Parser:
         if not struct:
             self.fail(f"unknown struct `{tok.text}`", tok)
         names = [f.name for f in struct.fields]
-        inst = Instance(struct)
+        inst = Instance(struct, tok.line)
 
         def assign():
             ftok = self.peek()
@@ -358,7 +359,7 @@ def resolve(program):
             progress = False
             for f in list(pending):
                 if f.delta is None and f.type:
-                    raise SilverError(f"`{inst.struct.name}.{f.name}` is {f.type} but has no value")
+                    raise SilverError(f"line {inst.line}: `{inst.struct.name}.{f.name}` is {f.type} but has no value")
                 if f.delta is None:
                     inst.values[f.name] = ""
                 else:
@@ -370,12 +371,12 @@ def resolve(program):
                 progress = True
             if not progress:
                 names = ", ".join(f.name for f in pending)
-                raise SilverError(f"deltas in `{inst.struct.name}` depend on each other: {names}")
+                raise SilverError(f"line {inst.line}: deltas in `{inst.struct.name}` depend on each other: {names}")
         for f in inst.struct.fields:
             value = inst.values[f.name]
             if f.type and type_name(value) != f.type:
                 raise SilverError(
-                    f"`{inst.struct.name}.{f.name}` must be {f.type}, got {type_name(value)} {show(value)}")
+                    f"line {inst.line}: `{inst.struct.name}.{f.name}` must be {f.type}, got {type_name(value)} {show(value)}")
 
     for s in program.structs.values():
         for f in s.fields:
@@ -411,9 +412,9 @@ def evaluate(node, inst, program):
         a, b = args
         result = {"+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b, "/": lambda: a / b}[node[1]]()
     except TypeError:
-        raise SilverError(f"delta in `{inst.struct.name}` mixes text and numbers")
+        raise SilverError(f"line {inst.line}: delta in `{inst.struct.name}` mixes text and numbers")
     except ZeroDivisionError:
-        raise SilverError(f"delta in `{inst.struct.name}` divides by zero")
+        raise SilverError(f"line {inst.line}: delta in `{inst.struct.name}` divides by zero")
     return int(result) if isinstance(result, float) and result.is_integer() else result
 
 
