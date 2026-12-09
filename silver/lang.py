@@ -74,8 +74,10 @@ def lex(text):
         if not m:
             what = "unclosed string" if text[pos] in "'\"" else f"unexpected `{text[pos]}`"
             raise SilverError(f"line {line}: {what}")
-        if m.lastgroup != "skip":
-            tokens.append(Token(m.lastgroup, m.group(), line))
+        # Not m.lastgroup: Brython, which runs the browser playground, lacks it.
+        kind = next(k for k, v in m.groupdict().items() if v is not None)
+        if kind != "skip":
+            tokens.append(Token(kind, m.group(), line))
         line += m.group().count("\n")
         pos = m.end()
     tokens.append(Token("end", "end of file", line))
